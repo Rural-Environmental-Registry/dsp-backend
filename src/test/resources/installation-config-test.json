@@ -32,9 +32,6 @@
         "placeholder": "Enter the identifier"
       },
       "theme": null,
-      "level1SectionTitle": null,
-      "level2SectionTitle": null,
-      "filterByTitle": null,
       "detail": {
         "sectionTitle": "Search details",
         "areaOfInterestSectionTitle": "Area of interest data",
@@ -58,10 +55,7 @@
         "key": "theme",
         "label": "Theme",
         "placeholder": "All themes"
-      },
-      "level1SectionTitle": "Select the level 1 you want to access for Downloads",
-      "level2SectionTitle": "Options for the selected level 1",
-      "filterByTitle": "Filter by:"
+      }
     }
   },
   "kpis": {
