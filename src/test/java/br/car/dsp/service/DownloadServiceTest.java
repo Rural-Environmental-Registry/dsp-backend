@@ -16,10 +16,13 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.core.io.Resource;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -60,9 +63,9 @@ class DownloadServiceTest {
 
 	@BeforeEach
 	void setUp() {
-		lenient().when(preGeneratedGeoFileService.fetch(anyString(), any(), anyString(), anyString()))
+		lenient().when(preGeneratedGeoFileService.open(anyString(), any(), anyString(), anyString()))
 				.thenReturn(java.util.Optional.empty());
-		lenient().when(preGeneratedGeoFileService.findGeneratedAt(anyString(), any(), anyString(), anyString()))
+		lenient().when(preGeneratedGeoFileService.findPublished(anyString(), any(), anyString(), anyString()))
 				.thenReturn(java.util.Optional.empty());
 		areaTheme = new DownloadThemeConfig(
 				"area_of_interest",
@@ -205,11 +208,10 @@ class DownloadServiceTest {
 		when(downloadFileNameBuilder.build("DF", null, "Area of interest", "csv"))
 				.thenReturn("area-of-interest_df.csv");
 
-		ResponseEntity<byte[]> response = downloadService.downloadFile("DF", null, "area_of_interest", "csv");
+		ResponseEntity<Resource> response = downloadService.downloadFile("DF", null, "area_of_interest", "csv");
 
 		assertEquals(HttpStatus.OK, response.getStatusCode());
-		assertNotNull(response.getBody());
-		assertTrue(response.getBody().length > 0);
+		assertTrue(bodyBytes(response).length > 0);
 		assertTrue(response.getHeaders().getFirst("Content-Disposition")
 				.contains("area-of-interest_df.csv"));
 	}
@@ -239,15 +241,18 @@ class DownloadServiceTest {
 				.thenReturn("territory_level_3_id IN ('5300108')");
 		when(geoServerWfsClient.countFeatures(anyString(), eq("dsp:area-of-interest"), anyString()))
 				.thenReturn(1L);
-		when(preGeneratedGeoFileService.fetch("DF", null, "area_of_interest", "csv"))
-				.thenReturn(java.util.Optional.of("id,name\n1,pre-generated\n".getBytes()));
+		byte[] published = "id,name\n1,pre-generated\n".getBytes();
+		when(preGeneratedGeoFileService.open("DF", null, "area_of_interest", "csv"))
+				.thenReturn(java.util.Optional.of(new PreGeneratedGeoFileService.OpenedGeoFile(
+						new ByteArrayInputStream(published), published.length)));
 		when(downloadFileNameBuilder.build("DF", null, "Area of interest", "csv"))
 				.thenReturn("area-of-interest_df.csv");
 
-		ResponseEntity<byte[]> response = downloadService.downloadFile("DF", null, "area_of_interest", "csv");
+		ResponseEntity<Resource> response = downloadService.downloadFile("DF", null, "area_of_interest", "csv");
 
 		assertEquals(HttpStatus.OK, response.getStatusCode());
-		assertEquals("id,name\n1,pre-generated\n", new String(response.getBody()));
+		assertEquals("id,name\n1,pre-generated\n", new String(bodyBytes(response)));
+		assertEquals(published.length, response.getHeaders().getContentLength());
 		verify(geoServerWfsClient, never()).downloadCsv(anyString(), anyString(), anyString());
 		verify(geoServerWfsClient).countFeatures(anyString(), eq("dsp:area-of-interest"), anyString());
 	}
@@ -255,7 +260,7 @@ class DownloadServiceTest {
 	@Test
 	void downloadFile_ShouldFallBackToTheWfsWhenTheFileIsNotPublishedYet() {
 		when(downloadConfigService.findEnabledTheme("area_of_interest")).thenReturn(java.util.Optional.of(areaTheme));
-		when(preGeneratedGeoFileService.fetch("DF", null, "area_of_interest", "csv"))
+		when(preGeneratedGeoFileService.open("DF", null, "area_of_interest", "csv"))
 				.thenReturn(java.util.Optional.empty());
 		when(downloadConfigService.resolveWfsBaseUrl()).thenReturn("http://localhost:22669/geoserver/dsp/wfs");
 		when(territoryFilterBuilder.buildCqlFilter(areaTheme, "DF", null))
@@ -267,15 +272,15 @@ class DownloadServiceTest {
 		when(downloadFileNameBuilder.build("DF", null, "Area of interest", "csv"))
 				.thenReturn("area-of-interest_df.csv");
 
-		ResponseEntity<byte[]> response = downloadService.downloadFile("DF", null, "area_of_interest", "csv");
+		ResponseEntity<Resource> response = downloadService.downloadFile("DF", null, "area_of_interest", "csv");
 
-		assertEquals("id,name\n1,from-wfs\n", new String(response.getBody()));
+		assertEquals("id,name\n1,from-wfs\n", new String(bodyBytes(response)));
 	}
 
 	@Test
 	void downloadFile_ShouldFallBackToWfsGpkgWhenTheObjectIsMissing() {
 		when(downloadConfigService.findEnabledTheme("area_of_interest")).thenReturn(java.util.Optional.of(areaTheme));
-		when(preGeneratedGeoFileService.fetch("DF", null, "area_of_interest", "gpkg"))
+		when(preGeneratedGeoFileService.open("DF", null, "area_of_interest", "gpkg"))
 				.thenReturn(java.util.Optional.empty());
 		when(downloadConfigService.resolveWfsBaseUrl()).thenReturn("http://localhost:22669/geoserver/dsp/wfs");
 		when(territoryFilterBuilder.buildCqlFilter(areaTheme, "DF", null))
@@ -287,10 +292,10 @@ class DownloadServiceTest {
 		when(downloadFileNameBuilder.build("DF", null, "Area of interest", "gpkg"))
 				.thenReturn("area-of-interest_df.gpkg");
 
-		ResponseEntity<byte[]> response = downloadService.downloadFile("DF", null, "area_of_interest", "gpkg");
+		ResponseEntity<Resource> response = downloadService.downloadFile("DF", null, "area_of_interest", "gpkg");
 
 		assertEquals(HttpStatus.OK, response.getStatusCode());
-		assertArrayEquals(new byte[] { 1, 2, 3 }, response.getBody());
+		assertArrayEquals(new byte[] { 1, 2, 3 }, bodyBytes(response));
 		assertTrue(response.getHeaders().getFirst("Content-Disposition").contains("area-of-interest_df.gpkg"));
 		verify(geoServerWfsClient, never()).downloadCsv(anyString(), anyString(), anyString());
 	}
@@ -368,26 +373,47 @@ class DownloadServiceTest {
 	}
 
 	@Test
-	void search_ShouldKeepLastUpdateFromTheWfsEvenWhenAFileIsPublished() {
+	void search_ShouldReadAvailabilityAndDatesFromTheObjectWhenItExists() {
 		DownloadSearchRequest request = new DownloadSearchRequest();
 		request.setLevel2("DF");
+		request.setLevel3("5300108");
 
 		when(downloadConfigService.getEnabledThemes()).thenReturn(List.of(areaTheme));
-		when(downloadConfigService.resolveWfsBaseUrl()).thenReturn("http://localhost:22669/geoserver/dsp/wfs");
-		when(territoryFilterBuilder.buildCqlFilter(areaTheme, "DF", null))
-				.thenReturn("territory_level_3_id IN ('5300108')");
-		when(geoServerWfsClient.countFeatures(anyString(), eq("dsp:area-of-interest"), anyString()))
-				.thenReturn(2L);
-		when(geoServerWfsClient.fetchLatestAttributeValue(anyString(), eq("dsp:area-of-interest"), anyString()))
-				.thenReturn(java.util.Optional.of("2026-09-01T12:00:00Z"));
-		when(preGeneratedGeoFileService.findGeneratedAt("DF", null, "area_of_interest", "csv"))
-				.thenReturn(java.util.Optional.of("2026-03-04T10:00:00Z"));
+		when(preGeneratedGeoFileService.findPublished("DF", "5300108", "area_of_interest", "csv"))
+				.thenReturn(java.util.Optional.of(new PreGeneratedGeoFileService.PublishedGeoFile(
+						"2026-03-04T10:00:00Z",
+						"2026-09-01T12:00:00Z")));
 
 		List<DownloadItemResponse> items = downloadService.search(request);
 
 		assertEquals("2026-09-01T12:00:00Z", items.getFirst().lastUpdate());
 		assertEquals("2026-03-04T10:00:00Z", items.getFirst().lastFileGenerated());
-		verify(geoServerWfsClient).fetchLatestAttributeValue(anyString(), eq("dsp:area-of-interest"), anyString());
+		assertTrue(items.getFirst().formats().stream().allMatch(format ->
+				DownloadFormatStatus.AVAILABLE.equals(format.status())));
+		verify(geoServerWfsClient, never()).countFeatures(anyString(), anyString(), anyString());
+		verify(geoServerWfsClient, never()).fetchLatestAttributeValue(anyString(), anyString(), anyString());
+		verify(territoryFilterBuilder, never()).buildCqlFilter(any(), anyString(), any());
+	}
+
+	@Test
+	void search_ShouldStayAvailableWhenTheObjectHasNoDataUpdatedAt() {
+		DownloadSearchRequest request = new DownloadSearchRequest();
+		request.setLevel2("DF");
+
+		when(downloadConfigService.getEnabledThemes()).thenReturn(List.of(areaTheme));
+		when(preGeneratedGeoFileService.findPublished("DF", null, "area_of_interest", "csv"))
+				.thenReturn(java.util.Optional.of(new PreGeneratedGeoFileService.PublishedGeoFile(
+						"2026-03-04T10:00:00Z",
+						null)));
+
+		List<DownloadItemResponse> items = downloadService.search(request);
+
+		assertNull(items.getFirst().lastUpdate());
+		assertEquals("2026-03-04T10:00:00Z", items.getFirst().lastFileGenerated());
+		assertTrue(items.getFirst().formats().stream().anyMatch(format ->
+				DownloadFormatStatus.AVAILABLE.equals(format.status())));
+		verify(geoServerWfsClient, never()).countFeatures(anyString(), anyString(), anyString());
+		verify(geoServerWfsClient, never()).fetchLatestAttributeValue(anyString(), anyString(), anyString());
 	}
 
 	@Test
@@ -403,8 +429,6 @@ class DownloadServiceTest {
 				.thenReturn(2L);
 		when(geoServerWfsClient.fetchLatestAttributeValue(anyString(), eq("dsp:area-of-interest"), anyString()))
 				.thenReturn(java.util.Optional.of("2026-09-01T12:00:00Z"));
-		when(preGeneratedGeoFileService.findGeneratedAt("DF", null, "area_of_interest", "csv"))
-				.thenReturn(java.util.Optional.empty());
 
 		List<DownloadItemResponse> items = downloadService.search(request);
 
@@ -520,5 +544,14 @@ class DownloadServiceTest {
 		);
 
 		assertEquals(HttpStatus.NOT_FOUND, exception.getStatusCode());
+	}
+
+	private static byte[] bodyBytes(ResponseEntity<Resource> response) {
+		assertNotNull(response.getBody());
+		try (var in = response.getBody().getInputStream()) {
+			return in.readAllBytes();
+		} catch (IOException ex) {
+			throw new java.io.UncheckedIOException(ex);
+		}
 	}
 }

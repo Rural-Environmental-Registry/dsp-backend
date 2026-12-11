@@ -3,6 +3,7 @@ package br.car.dsp.api;
 import br.car.dsp.dto.DownloadItemResponse;
 import br.car.dsp.dto.DownloadSearchRequest;
 import br.car.dsp.dto.DownloadThemeResponse;
+import org.springframework.core.io.Resource;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -30,7 +31,7 @@ public interface DownloadApi {
 	List<DownloadItemResponse> search(@RequestBody DownloadSearchRequest request);
 
 	@GetMapping(value = "/file")
-	ResponseEntity<byte[]> downloadFile(
+	ResponseEntity<Resource> downloadFile(
 			@RequestParam String level2,
 			@RequestParam(required = false) String level3,
 			@RequestParam String theme,

@@ -3,12 +3,14 @@ package br.car.dsp.service;
 import br.car.dsp.config.ObjectStorageClientProvider;
 import br.car.dsp.config.ObjectStorageProperties;
 import br.car.dsp.support.GeoFileObjectKeyBuilder;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import software.amazon.awssdk.core.ResponseBytes;
+import software.amazon.awssdk.core.ResponseInputStream;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectResponse;
@@ -20,8 +22,11 @@ import software.amazon.awssdk.services.s3.model.S3Exception;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -57,48 +62,101 @@ class PreGeneratedGeoFileServiceTest {
 	}
 
 	@Test
-	void fetch_ReturnsThePublishedBytes() {
+	void open_ReturnsThePublishedStreamWithoutBuffering() throws IOException {
 		byte[] content = "FID,id\n".getBytes(StandardCharsets.UTF_8);
 		givenKey();
-		when(s3Client.getObjectAsBytes(any(GetObjectRequest.class))).thenReturn(
-				ResponseBytes.fromByteArray(GetObjectResponse.builder().build(), content));
+		doReturn(objectStream(content)).when(s3Client).getObject(any(GetObjectRequest.class));
 
-		assertArrayEquals(content, service.fetch("35", null, "area_of_interest", "csv").orElseThrow());
-	}
-
-	@Test
-	void fetch_IsEmptyWhenTheFileWasNotPublishedYet() {
-		givenKey();
-		when(s3Client.getObjectAsBytes(any(GetObjectRequest.class)))
-				.thenThrow(NoSuchKeyException.builder().build());
-
-		assertTrue(service.fetch("35", null, "area_of_interest", "csv").isEmpty());
-	}
-
-	@Test
-	void fetch_IsEmptyWhenTheStorageIsUnreachable() {
-		givenKey();
-		when(s3Client.getObjectAsBytes(any(GetObjectRequest.class)))
-				.thenThrow((S3Exception) S3Exception.builder().statusCode(503).build());
-
-		assertTrue(service.fetch("35", null, "area_of_interest", "csv").isEmpty());
-	}
-
-	@Test
-	void fetch_DoesNotCallTheStorageWithoutAKey() {
-		when(keyBuilder.build("35", null, "area_of_interest", "csv")).thenReturn(Optional.empty());
-
-		assertTrue(service.fetch("35", null, "area_of_interest", "csv").isEmpty());
+		PreGeneratedGeoFileService.OpenedGeoFile opened =
+				service.open("35", null, "area_of_interest", "csv").orElseThrow();
+		try (opened) {
+			assertEquals(content.length, opened.contentLength());
+			assertArrayEquals(content, opened.body().readAllBytes());
+		}
 		verify(s3Client, never()).getObjectAsBytes(any(GetObjectRequest.class));
 	}
 
 	@Test
-	void fetch_DoesNotCallTheStorageWhenThereIsNone() {
+	void open_ReportsUnknownLengthWhenTheStorageOmitsIt() throws IOException {
+		byte[] content = "FID,id\n".getBytes(StandardCharsets.UTF_8);
+		givenKey();
+		doReturn(new ResponseInputStream<>(
+				GetObjectResponse.builder().build(),
+				new ByteArrayInputStream(content)
+		)).when(s3Client).getObject(any(GetObjectRequest.class));
+
+		PreGeneratedGeoFileService.OpenedGeoFile opened =
+				service.open("35", null, "area_of_interest", "csv").orElseThrow();
+		try (opened) {
+			assertEquals(-1L, opened.contentLength());
+		}
+	}
+
+	@Test
+	void open_IsEmptyWhenTheFileWasNotPublishedYet() {
+		givenKey();
+		doThrow(NoSuchKeyException.builder().build())
+				.when(s3Client).getObject(any(GetObjectRequest.class));
+
+		assertTrue(service.open("35", null, "area_of_interest", "csv").isEmpty());
+	}
+
+	@Test
+	void open_IsEmptyWhenTheStorageIsUnreachable() {
+		givenKey();
+		doThrow((S3Exception) S3Exception.builder().statusCode(503).build())
+				.when(s3Client).getObject(any(GetObjectRequest.class));
+
+		assertTrue(service.open("35", null, "area_of_interest", "csv").isEmpty());
+	}
+
+	@Test
+	void open_DoesNotCallTheStorageWithoutAKey() {
+		when(keyBuilder.build("35", null, "area_of_interest", "csv")).thenReturn(Optional.empty());
+
+		assertTrue(service.open("35", null, "area_of_interest", "csv").isEmpty());
+		verify(s3Client, never()).getObject(any(GetObjectRequest.class));
+	}
+
+	@Test
+	void open_DoesNotCallTheStorageWhenThereIsNone() {
 		PreGeneratedGeoFileService disabled = new PreGeneratedGeoFileService(
 				provider(null), new ObjectStorageProperties(), keyBuilder);
 
-		assertTrue(disabled.fetch("35", null, "area_of_interest", "csv").isEmpty());
-		verify(s3Client, never()).getObjectAsBytes(any(GetObjectRequest.class));
+		assertTrue(disabled.open("35", null, "area_of_interest", "csv").isEmpty());
+		verify(s3Client, never()).getObject(any(GetObjectRequest.class));
+	}
+
+	@Test
+	void findPublished_ReadsBothDatesFromOneHead() {
+		givenKey();
+		when(s3Client.headObject(any(HeadObjectRequest.class))).thenReturn(
+				HeadObjectResponse.builder()
+						.metadata(Map.of(
+								"generated-at", "2026-03-04T10:00:00Z",
+								"data-updated-at", "2026-08-18T18:43:48Z"))
+						.build());
+
+		assertEquals(
+				Optional.of(new PreGeneratedGeoFileService.PublishedGeoFile(
+						"2026-03-04T10:00:00Z",
+						"2026-08-18T18:43:48Z")),
+				service.findPublished("35", null, "area_of_interest", "csv"));
+		verify(s3Client).headObject(any(HeadObjectRequest.class));
+	}
+
+	@Test
+	void findPublished_IsPresentWhenTheObjectCarriesNoDates() {
+		givenKey();
+		when(s3Client.headObject(any(HeadObjectRequest.class)))
+				.thenReturn(HeadObjectResponse.builder().metadata(Map.of()).build());
+
+		Optional<PreGeneratedGeoFileService.PublishedGeoFile> published =
+				service.findPublished("35", null, "area_of_interest", "csv");
+
+		assertTrue(published.isPresent());
+		assertNull(published.get().generatedAt());
+		assertNull(published.get().dataUpdatedAt());
 	}
 
 	@Test
@@ -172,6 +230,12 @@ class PreGeneratedGeoFileServiceTest {
 
 	private void givenKey() {
 		when(keyBuilder.build("35", null, "area_of_interest", "csv")).thenReturn(Optional.of(KEY));
+	}
+
+	private static ResponseInputStream<GetObjectResponse> objectStream(byte[] content) {
+		return new ResponseInputStream<>(
+				GetObjectResponse.builder().contentLength((long) content.length).build(),
+				new ByteArrayInputStream(content));
 	}
 
 	private static ObjectStorageClientProvider provider(S3Client client) {

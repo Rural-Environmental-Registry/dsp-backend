@@ -3,13 +3,18 @@ package br.car.dsp.service;
 import br.car.dsp.config.ObjectStorageClientProvider;
 import br.car.dsp.config.ObjectStorageProperties;
 import br.car.dsp.support.GeoFileObjectKeyBuilder;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.Map;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import software.amazon.awssdk.core.ResponseInputStream;
 import software.amazon.awssdk.core.exception.SdkException;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
+import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
@@ -30,6 +35,9 @@ public class PreGeneratedGeoFileService {
 	/** User-metadata written by the job with the PutObject instant. */
 	private static final String GENERATED_AT_METADATA = "generated-at";
 
+	/** User-metadata written by the job with the latest {@code updated_at} in the cut. */
+	private static final String DATA_UPDATED_AT_METADATA = "data-updated-at";
+
 	private final ObjectStorageClientProvider clientProvider;
 	private final ObjectStorageProperties properties;
 	private final GeoFileObjectKeyBuilder keyBuilder;
@@ -43,34 +51,35 @@ public class PreGeneratedGeoFileService {
 	 * {@code generated-at} metadata still counts as present.
 	 */
 	public boolean exists(String level2Id, String level3Id, String themeCode, String format) {
+		return findPublished(level2Id, level3Id, themeCode, format).isPresent();
+	}
+
+	/**
+	 * Opens the published object without buffering it. The caller closes {@link OpenedGeoFile#body()}.
+	 * Empty when the file is missing or the storage cannot be reached, so the download can still
+	 * fall back to the WFS before any response byte is written.
+	 *
+	 * @return content length {@code -1} when the storage does not report one
+	 */
+	public Optional<OpenedGeoFile> open(String level2Id, String level3Id, String themeCode, String format) {
 		return withKey(level2Id, level3Id, themeCode, format, (client, key) -> {
 			try {
-				client.headObject(HeadObjectRequest.builder()
+				ResponseInputStream<GetObjectResponse> body = client.getObject(GetObjectRequest.builder()
 						.bucket(properties.getBucket())
 						.key(key)
 						.build());
-				return Optional.of(Boolean.TRUE);
-			} catch (NoSuchKeyException ex) {
-				return Optional.empty();
-			} catch (S3Exception ex) {
-				if (ex.statusCode() == 404) {
-					return Optional.empty();
-				}
-				throw ex;
-			}
-		}).orElse(false);
-	}
-
-	public Optional<byte[]> fetch(String level2Id, String level3Id, String themeCode, String format) {
-		return withKey(level2Id, level3Id, themeCode, format, (client, key) -> {
-			try {
-				return Optional.of(client.getObjectAsBytes(GetObjectRequest.builder()
-						.bucket(properties.getBucket())
-						.key(key)
-						.build()).asByteArray());
+				Long reported = body.response().contentLength();
+				long contentLength = reported == null ? -1L : reported;
+				return Optional.of(new OpenedGeoFile(body, contentLength));
 			} catch (NoSuchKeyException ex) {
 				log.debug("Pre-generated file not published yet: {}", key);
 				return Optional.empty();
+			} catch (S3Exception ex) {
+				if (ex.statusCode() == 404) {
+					log.debug("Pre-generated file not published yet: {}", key);
+					return Optional.empty();
+				}
+				throw ex;
 			}
 		});
 	}
@@ -80,14 +89,28 @@ public class PreGeneratedGeoFileService {
 	 */
 	public Optional<String> findGeneratedAt(String level2Id, String level3Id, String themeCode,
 			String format) {
+		return findPublished(level2Id, level3Id, themeCode, format)
+				.flatMap(published -> Optional.ofNullable(published.generatedAt()));
+	}
+
+	/**
+	 * One HeadObject: the file is present even when either date metadata is missing.
+	 * Empty when the object is absent or the storage cannot be reached.
+	 */
+	public Optional<PublishedGeoFile> findPublished(String level2Id, String level3Id, String themeCode,
+			String format) {
 		return withKey(level2Id, level3Id, themeCode, format, (client, key) -> {
 			try {
 				HeadObjectResponse response = client.headObject(HeadObjectRequest.builder()
 						.bucket(properties.getBucket())
 						.key(key)
 						.build());
-				return Optional.ofNullable(response.metadata().get(GENERATED_AT_METADATA))
-						.filter(value -> !value.isBlank());
+				Map<String, String> metadata = response.metadata() == null
+						? Map.of()
+						: response.metadata();
+				return Optional.of(new PublishedGeoFile(
+						metadataValue(metadata, GENERATED_AT_METADATA),
+						metadataValue(metadata, DATA_UPDATED_AT_METADATA)));
 			} catch (NoSuchKeyException ex) {
 				return Optional.empty();
 			} catch (S3Exception ex) {
@@ -98,6 +121,26 @@ public class PreGeneratedGeoFileService {
 				throw ex;
 			}
 		});
+	}
+
+	private static String metadataValue(Map<String, String> metadata, String key) {
+		String value = metadata.get(key);
+		if (value == null || value.isBlank()) {
+			return null;
+		}
+		return value;
+	}
+
+	/** Dates read from one published object. Either field is null when that metadata is absent. */
+	public record PublishedGeoFile(String generatedAt, String dataUpdatedAt) {
+	}
+
+	/** Open object body. {@code contentLength} is {@code -1} when the storage did not report it. */
+	public record OpenedGeoFile(InputStream body, long contentLength) implements AutoCloseable {
+		@Override
+		public void close() throws IOException {
+			body.close();
+		}
 	}
 
 	private <T> Optional<T> withKey(String level2Id, String level3Id, String themeCode, String format,
