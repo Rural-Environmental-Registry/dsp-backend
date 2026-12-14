@@ -19,7 +19,6 @@ import java.util.Optional;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.InputStreamResource;
 import org.springframework.core.io.Resource;
 import org.springframework.http.HttpHeaders;
@@ -157,8 +156,8 @@ public class DownloadService {
 				normalizedFormat
 		);
 		// S3-first: stream the object the job already wrote. The response starts only after the
-		// object opens, so a missing file can still fall back to the WFS. That fallback buffers,
-		// because the WFS client returns the whole file.
+		// object opens, so a missing file can still fall back to the WFS. That fallback also
+		// streams, and the response starts only after the WFS body is open.
 		Optional<PreGeneratedGeoFileService.OpenedGeoFile> preGenerated = preGeneratedGeoFileService.open(
 				normalizedLevel2,
 				normalizedLevel3,
@@ -178,16 +177,17 @@ public class DownloadService {
 			return attachment(new StreamedGeoFileResource(object.body(), object.contentLength()), fileName);
 		}
 
-		byte[] content = downloadFromWfs(themeConfig, normalizedLevel2, normalizedLevel3, normalizedFormat);
+		GeoServerWfsClient.OpenedWfsDownload content = openFromWfs(
+				themeConfig, normalizedLevel2, normalizedLevel3, normalizedFormat);
 		log.info(
 				"Download served from WFS | level2={} level3={} theme={} format={} bytes={}",
 				normalizedLevel2,
 				normalizedLevel3,
 				themeConfig.code(),
 				normalizedFormat,
-				content.length
+				content.contentLength()
 		);
-		return attachment(new ByteArrayResource(content), fileName);
+		return attachment(new StreamedGeoFileResource(content.body(), content.contentLength()), fileName);
 	}
 
 	private static ResponseEntity<Resource> attachment(Resource body, String fileName) {
@@ -229,8 +229,8 @@ public class DownloadService {
 	 * Fallback for what the object storage does not have. {@code csv} and {@code gpkg} exist in
 	 * the WFS; any other format is served exclusively from the pre-generated file.
 	 */
-	private byte[] downloadFromWfs(DownloadThemeConfig themeConfig, String level2, String level3,
-			String format) {
+	private GeoServerWfsClient.OpenedWfsDownload openFromWfs(DownloadThemeConfig themeConfig, String level2,
+			String level3, String format) {
 		if (!WFS_BACKED_FORMATS.contains(format)) {
 			throw new ResponseStatusException(HttpStatus.NOT_FOUND, "File unavailable for download");
 		}
@@ -239,9 +239,9 @@ public class DownloadService {
 		String cqlFilter = territoryFilterBuilder.buildCqlFilter(themeConfig, level2, level3);
 		String wfsTypeName = DownloadTerritoryFilterBuilder.wfsTypeName(themeConfig, level3);
 		if (isGpkg(format)) {
-			return geoServerWfsClient.downloadGpkg(wfsBaseUrl, wfsTypeName, cqlFilter);
+			return geoServerWfsClient.openGpkg(wfsBaseUrl, wfsTypeName, cqlFilter);
 		}
-		return geoServerWfsClient.downloadCsv(wfsBaseUrl, wfsTypeName, cqlFilter);
+		return geoServerWfsClient.openCsv(wfsBaseUrl, wfsTypeName, cqlFilter);
 	}
 
 	/**

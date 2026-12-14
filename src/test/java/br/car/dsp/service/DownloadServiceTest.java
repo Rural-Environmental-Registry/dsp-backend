@@ -203,8 +203,8 @@ class DownloadServiceTest {
 				.thenReturn("territory_level_3_id IN ('5300108')");
 		when(geoServerWfsClient.countFeatures(anyString(), eq("dsp:area-of-interest"), anyString()))
 				.thenReturn(1L);
-		when(geoServerWfsClient.downloadCsv(anyString(), eq("dsp:area-of-interest"), anyString()))
-				.thenReturn("id,name\n1,test\n".getBytes());
+		when(geoServerWfsClient.openCsv(anyString(), eq("dsp:area-of-interest"), anyString()))
+				.thenReturn(wfsBody("id,name\n1,test\n".getBytes()));
 		when(downloadFileNameBuilder.build("DF", null, "Area of interest", "csv"))
 				.thenReturn("area-of-interest_df.csv");
 
@@ -253,7 +253,7 @@ class DownloadServiceTest {
 		assertEquals(HttpStatus.OK, response.getStatusCode());
 		assertEquals("id,name\n1,pre-generated\n", new String(bodyBytes(response)));
 		assertEquals(published.length, response.getHeaders().getContentLength());
-		verify(geoServerWfsClient, never()).downloadCsv(anyString(), anyString(), anyString());
+		verify(geoServerWfsClient, never()).openCsv(anyString(), anyString(), anyString());
 		verify(geoServerWfsClient).countFeatures(anyString(), eq("dsp:area-of-interest"), anyString());
 	}
 
@@ -265,8 +265,8 @@ class DownloadServiceTest {
 				.thenReturn("territory_level_3_id = '1302603'");
 		when(geoServerWfsClient.countFeatures(anyString(), eq("dsp:v_generic_layer_l3"), anyString()))
 				.thenReturn(1L);
-		when(geoServerWfsClient.downloadCsv(anyString(), eq("dsp:v_generic_layer_l3"), anyString()))
-				.thenReturn("id\n1\n".getBytes());
+		when(geoServerWfsClient.openCsv(anyString(), eq("dsp:v_generic_layer_l3"), anyString()))
+				.thenReturn(wfsBody("id\n1\n".getBytes()));
 		when(downloadFileNameBuilder.build("AM", "1302603", "Generic layer", "csv"))
 				.thenReturn("generic-layer_am_1302603.csv");
 
@@ -274,7 +274,7 @@ class DownloadServiceTest {
 				"AM", "1302603", "generic_layer", "csv");
 
 		assertEquals("id\n1\n", new String(bodyBytes(response)));
-		verify(geoServerWfsClient, never()).downloadCsv(anyString(), eq("dsp:generic-layer"), anyString());
+		verify(geoServerWfsClient, never()).openCsv(anyString(), eq("dsp:generic-layer"), anyString());
 	}
 
 	@Test
@@ -287,8 +287,8 @@ class DownloadServiceTest {
 				.thenReturn("territory_level_3_id IN ('5300108')");
 		when(geoServerWfsClient.countFeatures(anyString(), eq("dsp:area-of-interest"), anyString()))
 				.thenReturn(1L);
-		when(geoServerWfsClient.downloadCsv(anyString(), eq("dsp:area-of-interest"), anyString()))
-				.thenReturn("id,name\n1,from-wfs\n".getBytes());
+		when(geoServerWfsClient.openCsv(anyString(), eq("dsp:area-of-interest"), anyString()))
+				.thenReturn(wfsBody("id,name\n1,from-wfs\n".getBytes()));
 		when(downloadFileNameBuilder.build("DF", null, "Area of interest", "csv"))
 				.thenReturn("area-of-interest_df.csv");
 
@@ -307,8 +307,8 @@ class DownloadServiceTest {
 				.thenReturn("territory_level_3_id IN ('5300108')");
 		when(geoServerWfsClient.countFeatures(anyString(), eq("dsp:area-of-interest"), anyString()))
 				.thenReturn(1L);
-		when(geoServerWfsClient.downloadGpkg(anyString(), eq("dsp:area-of-interest"), anyString()))
-				.thenReturn(new byte[] { 1, 2, 3 });
+		when(geoServerWfsClient.openGpkg(anyString(), eq("dsp:area-of-interest"), anyString()))
+				.thenReturn(wfsBody(new byte[] { 1, 2, 3 }));
 		when(downloadFileNameBuilder.build("DF", null, "Area of interest", "gpkg"))
 				.thenReturn("area-of-interest_df.gpkg");
 
@@ -317,7 +317,7 @@ class DownloadServiceTest {
 		assertEquals(HttpStatus.OK, response.getStatusCode());
 		assertArrayEquals(new byte[] { 1, 2, 3 }, bodyBytes(response));
 		assertTrue(response.getHeaders().getFirst("Content-Disposition").contains("area-of-interest_df.gpkg"));
-		verify(geoServerWfsClient, never()).downloadCsv(anyString(), anyString(), anyString());
+		verify(geoServerWfsClient, never()).openCsv(anyString(), anyString(), anyString());
 	}
 
 	@Test
@@ -335,7 +335,7 @@ class DownloadServiceTest {
 		);
 
 		assertEquals(HttpStatus.NOT_FOUND, exception.getStatusCode());
-		verify(geoServerWfsClient, never()).downloadGpkg(anyString(), anyString(), anyString());
+		verify(geoServerWfsClient, never()).openGpkg(anyString(), anyString(), anyString());
 	}
 
 	@Test
@@ -564,6 +564,10 @@ class DownloadServiceTest {
 		);
 
 		assertEquals(HttpStatus.NOT_FOUND, exception.getStatusCode());
+	}
+
+	private static GeoServerWfsClient.OpenedWfsDownload wfsBody(byte[] bytes) {
+		return new GeoServerWfsClient.OpenedWfsDownload(new ByteArrayInputStream(bytes), bytes.length);
 	}
 
 	private static byte[] bodyBytes(ResponseEntity<Resource> response) {

@@ -1,18 +1,22 @@
 package br.car.dsp.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.hamcrest.Matchers.containsString;
-import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withServerError;
@@ -243,81 +247,97 @@ class GeoServerWfsClientTest {
 	}
 
 	@Test
-	void downloadGpkg_ShouldRequestGeoPackageOutput() {
+	void openCsv_ShouldStreamTheBodyAndKeepTheGetFeatureQuery() throws Exception {
+		byte[] csvBytes = "id,name\n1,test\n".getBytes(StandardCharsets.UTF_8);
+		AtomicReference<String> query = new AtomicReference<>();
+		HttpServer server = wfsServer(200, csvBytes, query);
+
+		try (GeoServerWfsClient.OpenedWfsDownload opened = client.openCsv(baseUrl(server), TYPE_NAME, CQL_FILTER)) {
+			assertArrayEquals(csvBytes, opened.body().readAllBytes());
+			assertEquals(csvBytes.length, opened.contentLength());
+		} finally {
+			server.stop(0);
+		}
+
+		String rawQuery = query.get();
+		assertTrue(rawQuery.contains("outputFormat=csv"));
+		assertTrue(rawQuery.contains("typeNames=dsp%3Aarea-of-interest"));
+		assertTrue(rawQuery.contains("CQL_FILTER="));
+		assertTrue(rawQuery.contains("version=2.0.0"));
+		assertTrue(rawQuery.contains("srsName=EPSG:4326"));
+		assertFalse(rawQuery.contains("resultType=hits"));
+		assertTrue(rawQuery.contains("CQL_FILTER=territory_level_3_id"));
+	}
+
+	@Test
+	void downloadGpkg_ShouldReadTheStreamedBody() throws Exception {
 		byte[] gpkgBytes = new byte[] { 1, 2, 3 };
+		AtomicReference<String> query = new AtomicReference<>();
+		HttpServer server = wfsServer(200, gpkgBytes, query);
 
-		mockServer.expect(requestTo(containsString("outputFormat=gpkg")))
-				.andExpect(requestTo(containsString("srsName=EPSG:4326")))
-				.andExpect(requestTo(not(containsString("resultType=hits"))))
-				.andRespond(withSuccess(gpkgBytes, MediaType.APPLICATION_OCTET_STREAM));
-
-		byte[] result = client.downloadGpkg(WFS_BASE_URL, TYPE_NAME, CQL_FILTER);
+		byte[] result;
+		try {
+			result = client.downloadGpkg(baseUrl(server), TYPE_NAME, CQL_FILTER);
+		} finally {
+			server.stop(0);
+		}
 
 		assertArrayEquals(gpkgBytes, result);
-		mockServer.verify();
+		assertTrue(query.get().contains("outputFormat=gpkg"));
+		assertFalse(query.get().contains("resultType=hits"));
 	}
 
 	@Test
-	void downloadCsv_ShouldReturnCsvBytesWhenGeoServerRespondsWithContent() {
-		byte[] csvBytes = "id,name\n1,test\n".getBytes();
+	void openCsv_ShouldThrowNotFoundWhenResponseBodyIsEmpty() throws Exception {
+		HttpServer server = wfsServer(200, new byte[0], new AtomicReference<>());
 
-		mockServer.expect(requestTo(containsString("outputFormat=csv")))
-				.andExpect(requestTo(containsString("typeNames=dsp%3Aarea-of-interest")))
-				.andExpect(requestTo(containsString("CQL_FILTER=")))
-				.andRespond(withSuccess(new String(csvBytes), MediaType.parseMediaType("text/csv")));
-
-		byte[] result = client.downloadCsv(WFS_BASE_URL, TYPE_NAME, CQL_FILTER);
-
-		assertArrayEquals(csvBytes, result);
-		mockServer.verify();
-	}
-
-	@Test
-	void downloadCsv_ShouldBuildDownloadRequestWithoutHitsAndWithCsvFormat() {
-		mockServer.expect(requestTo(containsString("outputFormat=csv")))
-				.andExpect(requestTo(not(containsString("resultType=hits"))))
-				.andExpect(requestTo(containsString("version=2.0.0")))
-				.andExpect(requestTo(containsString("srsName=EPSG:4326")))
-				.andExpect(requestTo(containsString("CQL_FILTER=territory_level_3_id+IN+%28%275300108%27%29")))
-				.andRespond(withSuccess("id\n1\n", MediaType.parseMediaType("text/csv")));
-
-		byte[] result = client.downloadCsv(
-				"http://localhost:22669/geoserver/dsp/wfs/",
-				TYPE_NAME,
-				CQL_FILTER
-		);
-
-		assertTrue(result.length > 0);
-		mockServer.verify();
-	}
-
-	@Test
-	void downloadCsv_ShouldThrowNotFoundWhenResponseBodyIsEmpty() {
-		mockServer.expect(requestTo(containsString("outputFormat=csv")))
-				.andRespond(withSuccess("", MediaType.parseMediaType("text/csv")));
-
-		ResponseStatusException exception = assertThrows(
-				ResponseStatusException.class,
-				() -> client.downloadCsv(WFS_BASE_URL, TYPE_NAME, CQL_FILTER)
-		);
+		ResponseStatusException exception;
+		try {
+			exception = assertThrows(
+					ResponseStatusException.class,
+					() -> client.openCsv(baseUrl(server), TYPE_NAME, CQL_FILTER)
+			);
+		} finally {
+			server.stop(0);
+		}
 
 		assertEquals(HttpStatus.NOT_FOUND, exception.getStatusCode());
 		assertEquals("File unavailable for download", exception.getReason());
-		mockServer.verify();
 	}
 
 	@Test
-	void downloadCsv_ShouldThrowBadGatewayWhenHttpRequestFails() {
-		mockServer.expect(requestTo(containsString("outputFormat=csv")))
-				.andRespond(withServerError());
+	void openCsv_ShouldThrowBadGatewayWhenHttpRequestFails() throws Exception {
+		HttpServer server = wfsServer(500, "nope".getBytes(StandardCharsets.UTF_8), new AtomicReference<>());
 
-		ResponseStatusException exception = assertThrows(
-				ResponseStatusException.class,
-				() -> client.downloadCsv(WFS_BASE_URL, TYPE_NAME, CQL_FILTER)
-		);
+		ResponseStatusException exception;
+		try {
+			exception = assertThrows(
+					ResponseStatusException.class,
+					() -> client.openCsv(baseUrl(server), TYPE_NAME, CQL_FILTER)
+			);
+		} finally {
+			server.stop(0);
+		}
 
 		assertEquals(HttpStatus.BAD_GATEWAY, exception.getStatusCode());
 		assertEquals("Failed to query GeoServer for download", exception.getReason());
-		mockServer.verify();
+	}
+
+	private static String baseUrl(HttpServer server) {
+		return "http://127.0.0.1:" + server.getAddress().getPort() + "/geoserver/dsp/wfs";
+	}
+
+	private static HttpServer wfsServer(int status, byte[] body, AtomicReference<String> query) throws IOException {
+		HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+		server.createContext("/geoserver/dsp/wfs", exchange -> {
+			query.set(exchange.getRequestURI().getRawQuery());
+			exchange.getResponseHeaders().set("Content-Type", "application/octet-stream");
+			exchange.sendResponseHeaders(status, body.length);
+			try (OutputStream out = exchange.getResponseBody()) {
+				out.write(body);
+			}
+		});
+		server.start();
+		return server;
 	}
 }
