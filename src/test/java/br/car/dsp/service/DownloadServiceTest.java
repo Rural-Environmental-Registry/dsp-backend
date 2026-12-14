@@ -258,6 +258,26 @@ class DownloadServiceTest {
 	}
 
 	@Test
+	void downloadFile_ShouldQueryTheLevel3ViewForAnAoiLinkedTheme() {
+		when(downloadConfigService.findEnabledTheme("generic_layer")).thenReturn(java.util.Optional.of(linkedTheme));
+		when(downloadConfigService.resolveWfsBaseUrl()).thenReturn("http://localhost:22669/geoserver/dsp/wfs");
+		when(territoryFilterBuilder.buildCqlFilter(linkedTheme, "AM", "1302603"))
+				.thenReturn("territory_level_3_id = '1302603'");
+		when(geoServerWfsClient.countFeatures(anyString(), eq("dsp:v_generic_layer_l3"), anyString()))
+				.thenReturn(1L);
+		when(geoServerWfsClient.downloadCsv(anyString(), eq("dsp:v_generic_layer_l3"), anyString()))
+				.thenReturn("id\n1\n".getBytes());
+		when(downloadFileNameBuilder.build("AM", "1302603", "Generic layer", "csv"))
+				.thenReturn("generic-layer_am_1302603.csv");
+
+		ResponseEntity<Resource> response = downloadService.downloadFile(
+				"AM", "1302603", "generic_layer", "csv");
+
+		assertEquals("id\n1\n", new String(bodyBytes(response)));
+		verify(geoServerWfsClient, never()).downloadCsv(anyString(), eq("dsp:generic-layer"), anyString());
+	}
+
+	@Test
 	void downloadFile_ShouldFallBackToTheWfsWhenTheFileIsNotPublishedYet() {
 		when(downloadConfigService.findEnabledTheme("area_of_interest")).thenReturn(java.util.Optional.of(areaTheme));
 		when(preGeneratedGeoFileService.open("DF", null, "area_of_interest", "csv"))

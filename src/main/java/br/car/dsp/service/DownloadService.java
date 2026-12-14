@@ -89,13 +89,14 @@ public class DownloadService {
 				lastFileGenerated = published.get().generatedAt();
 			} else {
 				String cqlFilter = territoryFilterBuilder.buildCqlFilter(theme, level2, level3);
-				long matched = geoServerWfsClient.countFeatures(wfsBaseUrl, theme.typeName(), cqlFilter);
+				String wfsTypeName = DownloadTerritoryFilterBuilder.wfsTypeName(theme, level3);
+				long matched = geoServerWfsClient.countFeatures(wfsBaseUrl, wfsTypeName, cqlFilter);
 				available = matched > 0;
 				lastUpdate = null;
 				if (available) {
 					lastUpdate = geoServerWfsClient.fetchLatestAttributeValue(
 							wfsBaseUrl,
-							theme.typeName(),
+							wfsTypeName,
 							cqlFilter
 					).orElse(null);
 				}
@@ -143,7 +144,8 @@ public class DownloadService {
 
 		String wfsBaseUrl = downloadConfigService.resolveWfsBaseUrl();
 		String cqlFilter = territoryFilterBuilder.buildCqlFilter(themeConfig, normalizedLevel2, normalizedLevel3);
-		long matched = geoServerWfsClient.countFeatures(wfsBaseUrl, themeConfig.typeName(), cqlFilter);
+		String wfsTypeName = DownloadTerritoryFilterBuilder.wfsTypeName(themeConfig, normalizedLevel3);
+		long matched = geoServerWfsClient.countFeatures(wfsBaseUrl, wfsTypeName, cqlFilter);
 		if (matched <= 0) {
 			throw new ResponseStatusException(HttpStatus.NOT_FOUND, "File unavailable for download");
 		}
@@ -235,10 +237,11 @@ public class DownloadService {
 
 		String wfsBaseUrl = downloadConfigService.resolveWfsBaseUrl();
 		String cqlFilter = territoryFilterBuilder.buildCqlFilter(themeConfig, level2, level3);
+		String wfsTypeName = DownloadTerritoryFilterBuilder.wfsTypeName(themeConfig, level3);
 		if (isGpkg(format)) {
-			return geoServerWfsClient.downloadGpkg(wfsBaseUrl, themeConfig.typeName(), cqlFilter);
+			return geoServerWfsClient.downloadGpkg(wfsBaseUrl, wfsTypeName, cqlFilter);
 		}
-		return geoServerWfsClient.downloadCsv(wfsBaseUrl, themeConfig.typeName(), cqlFilter);
+		return geoServerWfsClient.downloadCsv(wfsBaseUrl, wfsTypeName, cqlFilter);
 	}
 
 	/**
