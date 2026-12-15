@@ -797,9 +797,6 @@ class TotalizerServiceTest {
 								List.of("level2", "level3"),
 								null,
 								null,
-								null,
-								null,
-								null,
 								new HomeDetailSearchConfigResponse(
 										"Search details",
 										"Area of interest data",
