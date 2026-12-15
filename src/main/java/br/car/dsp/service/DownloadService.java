@@ -86,6 +86,10 @@ public class DownloadService {
 				available = true;
 				lastUpdate = published.get().dataUpdatedAt();
 				lastFileGenerated = published.get().generatedAt();
+			} else if (level3 == null) {
+				available = false;
+				lastUpdate = null;
+				lastFileGenerated = null;
 			} else {
 				String cqlFilter = territoryFilterBuilder.buildCqlFilter(theme, level2, level3);
 				String wfsTypeName = DownloadTerritoryFilterBuilder.wfsTypeName(theme, level3);
@@ -141,23 +145,14 @@ public class DownloadService {
 
 		String normalizedLevel2 = level2.trim();
 
-		String wfsBaseUrl = downloadConfigService.resolveWfsBaseUrl();
-		String cqlFilter = territoryFilterBuilder.buildCqlFilter(themeConfig, normalizedLevel2, normalizedLevel3);
-		String wfsTypeName = DownloadTerritoryFilterBuilder.wfsTypeName(themeConfig, normalizedLevel3);
-		long matched = geoServerWfsClient.countFeatures(wfsBaseUrl, wfsTypeName, cqlFilter);
-		if (matched <= 0) {
-			throw new ResponseStatusException(HttpStatus.NOT_FOUND, "File unavailable for download");
-		}
-
 		String fileName = downloadFileNameBuilder.build(
 				normalizedLevel2,
 				normalizedLevel3,
 				themeConfig.name(),
 				normalizedFormat
 		);
-		// S3-first: stream the object the job already wrote. The response starts only after the
-		// object opens, so a missing file can still fall back to the WFS. That fallback also
-		// streams, and the response starts only after the WFS body is open.
+		// S3 first, with no WFS call. A missing state file stays unavailable. A missing
+		// municipality file falls back to the WFS stream.
 		Optional<PreGeneratedGeoFileService.OpenedGeoFile> preGenerated = preGeneratedGeoFileService.open(
 				normalizedLevel2,
 				normalizedLevel3,
@@ -175,6 +170,10 @@ public class DownloadService {
 					object.contentLength()
 			);
 			return attachment(new StreamedGeoFileResource(object.body(), object.contentLength()), fileName);
+		}
+
+		if (normalizedLevel3 == null) {
+			throw new ResponseStatusException(HttpStatus.NOT_FOUND, "File unavailable for download");
 		}
 
 		GeoServerWfsClient.OpenedWfsDownload content = openFromWfs(
