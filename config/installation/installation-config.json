@@ -2,52 +2,91 @@
   "hierarchy": [
     {
       "key": "level1",
-      "label": "Country",
-      "placeholder": "Select country",
+      "label": "País",
+      "placeholder": "Selecione o país",
       "order": 1
     },
     {
       "key": "level2",
-      "label": "Region",
-      "placeholder": "Select region",
+      "label": "Estado",
+      "placeholder": "Selecione o estado",
       "order": 2
     },
     {
       "key": "level3",
-      "label": "State",
-      "placeholder": "Select state",
+      "label": "Município",
+      "placeholder": "Selecione o município",
       "order": 3
     }
   ],
   "screens": {
     "home": {
-      "title": "Browse demo data",
+      "title": "Consulta de imóveis",
       "hierarchyKeys": [
         "level2",
         "level3"
       ],
       "identifier": {
         "key": "identifier",
-        "label": "Identifier",
-        "placeholder": "Enter the identifier"
+        "label": "Código do imóvel",
+        "placeholder": "Informe o código do imóvel"
       },
       "theme": null,
-      "level1SectionTitle": null,
-      "level2SectionTitle": null,
-      "filterByTitle": null,
       "detail": {
-        "sectionTitle": "Search details",
-        "areaOfInterestSectionTitle": "Area of interest data",
-        "registrationDateLabel": "Registration date",
-        "alterationDateLabel": "Alteration date",
+        "sectionTitle": "Detalhe da consulta",
+        "areaOfInterestSectionTitle": "Dados do imóvel",
+        "registrationDateLabel": "Data de cadastro",
+        "alterationDateLabel": "Data de alteração",
         "latitudeLabel": "Latitude",
         "longitudeLabel": "Longitude",
-        "areaLabel": "Area",
-        "featuresDownloadLabel": "Download features"
+        "areaLabel": "Área",
+        "featuresDownloadLabel": "Baixar feições",
+        "fields": [
+          {
+            "field": "id",
+            "label": "Código do imóvel"
+          },
+          {
+            "field": "nm_imovel",
+            "label": "Nome"
+          },
+          {
+            "field": "status",
+            "label": "Situação"
+          },
+          {
+            "field": "created_at",
+            "label": "Data de cadastro"
+          },
+          {
+            "field": "updated_at",
+            "label": "Data de alteração"
+          },
+          {
+            "field": "area",
+            "label": "Área"
+          },
+          {
+            "field": "calculated.territory_level_2_name",
+            "label": "Estado"
+          },
+          {
+            "field": "calculated.territory_level_3_name",
+            "label": "Município"
+          },
+          {
+            "field": "calculated.latitude",
+            "label": "Latitude"
+          },
+          {
+            "field": "calculated.longitude",
+            "label": "Longitude"
+          }
+        ]
       }
     },
     "downloads": {
-      "title": "Download demo data",
+      "title": "Download dos dados públicos",
       "hierarchyKeys": [
         "level1",
         "level2",
@@ -56,12 +95,9 @@
       "identifier": null,
       "theme": {
         "key": "theme",
-        "label": "Theme",
-        "placeholder": "All themes"
-      },
-      "level1SectionTitle": "Select the country you want to access for Downloads",
-      "level2SectionTitle": "Options for the selected country",
-      "filterByTitle": "Filter by:"
+        "label": "Tema",
+        "placeholder": "Todos os temas"
+      }
     }
   },
   "kpis": {
@@ -70,48 +106,42 @@
     "cards": [
       {
         "code": "AREA_OF_INTEREST",
-        "label": "Demo properties",
+        "label": "Imóveis",
         "unitOfMeasurement": "un.",
         "optionalLabel": "ha",
-        "accentColor": "#CED6E5",
+        "accentColor": "#d3e500",
         "order": 1,
         "required": true
       },
       {
         "code": "THEME_1",
-        "label": "Theme 1",
+        "label": "Área consolidada",
         "unitOfMeasurement": "ha",
         "optionalLabel": null,
-        "accentColor": "#C1D2F2",
+        "accentColor": "#CA8A04",
         "order": 2,
-        "required": false
+        "required": false,
+        "layer": "area_consolidada"
       },
       {
         "code": "THEME_2",
-        "label": "Theme 2",
+        "label": "Vegetação nativa",
         "unitOfMeasurement": "ha",
         "optionalLabel": null,
-        "accentColor": "#98B7EC",
+        "accentColor": "#15803D",
         "order": 3,
-        "required": false
+        "required": false,
+        "layer": "vegetacao_nativa"
       },
       {
         "code": "THEME_3",
-        "label": "Theme 3",
+        "label": "Rio",
         "unitOfMeasurement": "ha",
         "optionalLabel": null,
-        "accentColor": "#97CCE3",
+        "accentColor": "#2563EB",
         "order": 4,
-        "required": false
-      },
-      {
-        "code": "THEME_4",
-        "label": "Theme 4",
-        "unitOfMeasurement": "ha",
-        "optionalLabel": null,
-        "accentColor": "#B6C3D9",
-        "order": 5,
-        "required": false
+        "required": false,
+        "layer": "rio"
       }
     ]
   },
@@ -121,14 +151,14 @@
   },
   "formats": {
     "date": "dd/MM/yyyy",
-    "dateTime": "dd/MM/yyyy HH:mm:ss"
+    "dateTime": "dd/MM/yyyy HH:mm"
   },
   "map": {
     "initialView": {
-      "mode": "manual",
-      "latitude": -14.2,
-      "longitude": -51.9,
-      "zoom": 4
+      "mode": "territorial_bbox",
+      "latitude": null,
+      "longitude": null,
+      "zoom": null
     }
   }
 }

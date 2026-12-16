@@ -3,13 +3,58 @@
   "themes": [
     {
       "code": "area_of_interest",
-      "name": "Demo properties",
+      "name": "Imóveis",
       "typeName": "dsp:area-of-interest",
-      "formats": ["csv", "gpkg"],
+      "formats": [
+        "csv",
+        "gpkg"
+      ],
       "enabled": true,
       "territoryFilter": {
         "strategy": "direct",
         "level3Field": "territory_level_3_id"
+      }
+    },
+    {
+      "code": "area_consolidada",
+      "name": "Área consolidada",
+      "typeName": "dsp:area_consolidada",
+      "formats": [
+        "csv",
+        "gpkg"
+      ],
+      "enabled": true,
+      "territoryFilter": {
+        "strategy": "aoi_linked",
+        "aoiLinkField": "area_of_interest_id"
+      }
+    },
+    {
+      "code": "vegetacao_nativa",
+      "name": "Vegetação nativa",
+      "typeName": "dsp:vegetacao_nativa",
+      "formats": [
+        "csv",
+        "gpkg"
+      ],
+      "enabled": true,
+      "territoryFilter": {
+        "strategy": "aoi_linked",
+        "aoiLinkField": "area_of_interest_id"
+      }
+    },
+    {
+      "code": "rio",
+      "name": "Rio",
+      "typeName": "dsp:rio",
+      "formats": [
+        "csv",
+        "gpkg"
+      ],
+      "enabled": true,
+      "territoryFilter": {
+        "strategy": "aoi_linked",
+        "aoiLinkField": "area_of_interest_id"
       }
     }
   ]
