@@ -9,6 +9,7 @@ import br.car.dsp.repository.AreaOfInterestRepository;
 import br.car.dsp.support.DownloadFileNameBuilder;
 import br.car.dsp.support.FeaturesBundleZipBuilder;
 import java.io.IOException;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -18,6 +19,8 @@ import java.util.Optional;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.core.io.InputStreamResource;
+import org.springframework.core.io.Resource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -73,9 +76,35 @@ public class DownloadService {
 		String wfsBaseUrl = downloadConfigService.resolveWfsBaseUrl();
 		List<DownloadItemResponse> items = new ArrayList<>();
 		for (DownloadThemeConfig theme : themes) {
-			String cqlFilter = territoryFilterBuilder.buildCqlFilter(theme, level2, level3);
-			long matched = geoServerWfsClient.countFeatures(wfsBaseUrl, theme.typeName(), cqlFilter);
-			boolean available = matched > 0;
+			Optional<PreGeneratedGeoFileService.PublishedGeoFile> published = firstFormat(theme)
+					.flatMap(format -> preGeneratedGeoFileService.findPublished(
+							level2, level3, theme.code(), format));
+			boolean available;
+			String lastUpdate;
+			String lastFileGenerated;
+			if (published.isPresent()) {
+				available = true;
+				lastUpdate = published.get().dataUpdatedAt();
+				lastFileGenerated = published.get().generatedAt();
+			} else if (level3 == null) {
+				available = false;
+				lastUpdate = null;
+				lastFileGenerated = null;
+			} else {
+				String cqlFilter = territoryFilterBuilder.buildCqlFilter(theme, level2, level3);
+				String wfsTypeName = DownloadTerritoryFilterBuilder.wfsTypeName(theme, level3);
+				long matched = geoServerWfsClient.countFeatures(wfsBaseUrl, wfsTypeName, cqlFilter);
+				available = matched > 0;
+				lastUpdate = null;
+				if (available) {
+					lastUpdate = geoServerWfsClient.fetchLatestAttributeValue(
+							wfsBaseUrl,
+							wfsTypeName,
+							cqlFilter
+					).orElse(null);
+				}
+				lastFileGenerated = null;
+			}
 			List<DownloadFormatStatus> formats = theme.formats().stream()
 					.map(format -> new DownloadFormatStatus(
 							format,
@@ -84,20 +113,6 @@ public class DownloadService {
 									: DownloadFormatStatus.UNAVAILABLE
 					))
 					.toList();
-			String lastUpdate = null;
-			if (available) {
-				lastUpdate = geoServerWfsClient.fetchLatestAttributeValue(
-						wfsBaseUrl,
-						theme.typeName(),
-						cqlFilter
-				).orElse(null);
-			}
-			String lastFileGenerated = available
-					? firstFormat(theme)
-							.flatMap(format -> preGeneratedGeoFileService.findGeneratedAt(
-									level2, level3, theme.code(), format))
-							.orElse(null)
-					: null;
 			items.add(new DownloadItemResponse(
 					theme.code(),
 					theme.name(),
@@ -109,7 +124,7 @@ public class DownloadService {
 		return items;
 	}
 
-	public ResponseEntity<byte[]> downloadFile(String level2, String level3, String theme, String format) {
+	public ResponseEntity<Resource> downloadFile(String level2, String level3, String theme, String format) {
 		if (level2 == null || level2.isBlank()) {
 			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Level 2 is required");
 		}
@@ -130,83 +145,111 @@ public class DownloadService {
 
 		String normalizedLevel2 = level2.trim();
 
-		String wfsBaseUrl = downloadConfigService.resolveWfsBaseUrl();
-		String cqlFilter = territoryFilterBuilder.buildCqlFilter(themeConfig, normalizedLevel2, normalizedLevel3);
-		long matched = geoServerWfsClient.countFeatures(wfsBaseUrl, themeConfig.typeName(), cqlFilter);
-		if (matched <= 0) {
-			throw new ResponseStatusException(HttpStatus.NOT_FOUND, "File unavailable for download");
-		}
-
-		// S3-first: the file was already generated from the same base the WFS reads, so serving
-		// it skips the heavy query. Only the formats the WFS can produce have a fallback.
-		Optional<byte[]> preGenerated = preGeneratedGeoFileService.fetch(
-				normalizedLevel2,
-				normalizedLevel3,
-				themeConfig.code(),
-				normalizedFormat
-		);
-		byte[] content;
-		if (preGenerated.isPresent()) {
-			content = preGenerated.get();
-			log.info(
-					"Download served from S3 | level2={} level3={} theme={} format={} bytes={}",
-					normalizedLevel2,
-					normalizedLevel3,
-					themeConfig.code(),
-					normalizedFormat,
-					content.length
-			);
-		} else {
-			content = downloadFromWfs(themeConfig, normalizedLevel2, normalizedLevel3, normalizedFormat);
-			log.info(
-					"Download served from WFS | level2={} level3={} theme={} format={} bytes={}",
-					normalizedLevel2,
-					normalizedLevel3,
-					themeConfig.code(),
-					normalizedFormat,
-					content.length
-			);
-		}
-
 		String fileName = downloadFileNameBuilder.build(
 				normalizedLevel2,
 				normalizedLevel3,
 				themeConfig.name(),
 				normalizedFormat
 		);
+		// S3 first, with no WFS call. A missing state file stays unavailable. A missing
+		// municipality file falls back to the WFS stream.
+		Optional<PreGeneratedGeoFileService.OpenedGeoFile> preGenerated = preGeneratedGeoFileService.open(
+				normalizedLevel2,
+				normalizedLevel3,
+				themeConfig.code(),
+				normalizedFormat
+		);
+		if (preGenerated.isPresent()) {
+			PreGeneratedGeoFileService.OpenedGeoFile object = preGenerated.get();
+			log.info(
+					"Download served from S3 | level2={} level3={} theme={} format={} bytes={}",
+					normalizedLevel2,
+					normalizedLevel3,
+					themeConfig.code(),
+					normalizedFormat,
+					object.contentLength()
+			);
+			return attachment(new StreamedGeoFileResource(object.body(), object.contentLength()), fileName);
+		}
 
+		if (normalizedLevel3 == null) {
+			throw new ResponseStatusException(HttpStatus.NOT_FOUND, "File unavailable for download");
+		}
+
+		GeoServerWfsClient.OpenedWfsDownload content = openFromWfs(
+				themeConfig, normalizedLevel2, normalizedLevel3, normalizedFormat);
+		log.info(
+				"Download served from WFS | level2={} level3={} theme={} format={} bytes={}",
+				normalizedLevel2,
+				normalizedLevel3,
+				themeConfig.code(),
+				normalizedFormat,
+				content.contentLength()
+		);
+		return attachment(new StreamedGeoFileResource(content.body(), content.contentLength()), fileName);
+	}
+
+	private static ResponseEntity<Resource> attachment(Resource body, String fileName) {
 		HttpHeaders headers = new HttpHeaders();
 		headers.setContentType(MediaType.APPLICATION_OCTET_STREAM);
 		headers.set(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + fileName + "\"");
-		headers.setContentLength(content.length);
+		long contentLength = contentLength(body);
+		if (contentLength >= 0) {
+			headers.setContentLength(contentLength);
+		}
+		return new ResponseEntity<>(body, headers, HttpStatus.OK);
+	}
 
-		return new ResponseEntity<>(content, headers, HttpStatus.OK);
+	private static long contentLength(Resource body) {
+		try {
+			return body.contentLength();
+		} catch (IOException ex) {
+			return -1L;
+		}
+	}
+
+	/** S3 body copied to the response as it arrives. Length comes from the object, not from reading it. */
+	private static final class StreamedGeoFileResource extends InputStreamResource {
+
+		private final long contentLength;
+
+		private StreamedGeoFileResource(InputStream body, long contentLength) {
+			super(body);
+			this.contentLength = contentLength;
+		}
+
+		@Override
+		public long contentLength() {
+			return contentLength;
+		}
 	}
 
 	/**
 	 * Fallback for what the object storage does not have. {@code csv} and {@code gpkg} exist in
 	 * the WFS; any other format is served exclusively from the pre-generated file.
 	 */
-	private byte[] downloadFromWfs(DownloadThemeConfig themeConfig, String level2, String level3,
-			String format) {
+	private GeoServerWfsClient.OpenedWfsDownload openFromWfs(DownloadThemeConfig themeConfig, String level2,
+			String level3, String format) {
 		if (!WFS_BACKED_FORMATS.contains(format)) {
 			throw new ResponseStatusException(HttpStatus.NOT_FOUND, "File unavailable for download");
 		}
 
 		String wfsBaseUrl = downloadConfigService.resolveWfsBaseUrl();
 		String cqlFilter = territoryFilterBuilder.buildCqlFilter(themeConfig, level2, level3);
+		String wfsTypeName = DownloadTerritoryFilterBuilder.wfsTypeName(themeConfig, level3);
 		if (isGpkg(format)) {
-			return geoServerWfsClient.downloadGpkg(wfsBaseUrl, themeConfig.typeName(), cqlFilter);
+			return geoServerWfsClient.openGpkg(wfsBaseUrl, wfsTypeName, cqlFilter);
 		}
-		return geoServerWfsClient.downloadCsv(wfsBaseUrl, themeConfig.typeName(), cqlFilter);
+		return geoServerWfsClient.openCsv(wfsBaseUrl, wfsTypeName, cqlFilter);
 	}
 
 	/**
-	 * First format of the theme: enough to HeadObject the published file for {@code lastFileGenerated}.
+	 * First format of the theme: one HeadObject answers availability, {@code lastFileGenerated}
+	 * and {@code lastUpdate}.
 	 *
 	 * <p>{@code rer-dsp-job-geo-file-generation} publishes every format of a theme/territory in the
-	 * same run, so their {@code generated-at} metadata is always the same — checking one format is
-	 * equivalent to checking all of them, without the extra HeadObject calls.
+	 * same run, so their metadata is always the same — checking one format is equivalent to
+	 * checking all of them, without the extra HeadObject calls.
 	 */
 	private static Optional<String> firstFormat(DownloadThemeConfig theme) {
 		List<String> formats = theme.formats();

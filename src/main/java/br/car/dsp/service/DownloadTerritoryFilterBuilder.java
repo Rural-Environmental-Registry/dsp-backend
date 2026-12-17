@@ -97,18 +97,41 @@ public class DownloadTerritoryFilterBuilder {
 		return field + " IN (" + joinQuoted(level3Ids) + ")";
 	}
 
+	/**
+	 * WFS layer for this cut. An L3 {@code aoi_linked} theme uses the view the Download
+	 * GeoServer publishes ({@code dsp:v_<table>_l3}), which exposes {@code territory_level_3_id}.
+	 * Every other cut stays on the theme's own layer.
+	 */
+	public static String wfsTypeName(DownloadThemeConfig theme, String level3) {
+		if (!usesLevel3View(theme, level3)) {
+			return theme.typeName();
+		}
+		String typeName = theme.typeName();
+		int separator = typeName.indexOf(':');
+		String prefix = separator < 0 ? "" : typeName.substring(0, separator + 1);
+		String local = separator < 0 ? typeName : typeName.substring(separator + 1);
+		local = local.toLowerCase(Locale.ROOT).replace('-', '_');
+		return prefix + "v_" + local + "_l3";
+	}
+
+	private static boolean usesLevel3View(DownloadThemeConfig theme, String level3) {
+		if (level3 == null || level3.isBlank() || theme.territoryFilter() == null
+				|| theme.territoryFilter().strategy() == null) {
+			return false;
+		}
+		return "aoi_linked".equals(theme.territoryFilter().strategy().toLowerCase(Locale.ROOT));
+	}
+
 	private String buildAoiLinkedFilter(
 			DownloadTerritoryFilterConfig filter,
 			String level2,
 			String level3
 	) {
-		String field = requireField(filter.aoiLinkField(), "aoiLinkField");
-		List<String> aoiIds;
 		if (level3 != null && !level3.isBlank()) {
-			aoiIds = areaOfInterestRepository.findIdsByTerritoryLevel3Id(level3.trim());
-		} else {
-			aoiIds = areaOfInterestRepository.findIdsByTerritoryLevel2Id(level2.trim());
+			return "territory_level_3_id = '" + escapeCql(level3.trim()) + "'";
 		}
+		String field = requireField(filter.aoiLinkField(), "aoiLinkField");
+		List<String> aoiIds = areaOfInterestRepository.findIdsByTerritoryLevel2Id(level2.trim());
 		if (aoiIds.isEmpty()) {
 			return "1=0";
 		}

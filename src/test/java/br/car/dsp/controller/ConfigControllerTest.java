@@ -44,17 +44,11 @@ class ConfigControllerTest {
 								List.of("level2", "level3"),
 								null,
 								null,
-								null,
-								null,
-								null,
 								null
 						),
 						new ScreenConfigResponse(
 								"Download public data",
 								List.of("level1", "level2", "level3"),
-								null,
-								null,
-								null,
 								null,
 								null
 						)
