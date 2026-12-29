@@ -80,6 +80,24 @@ REST API that exposes environmental and geospatial data for sharing among RER pa
 
 Java 21, Spring Boot 3.4.2, PostgreSQL/PostGIS, Gradle.
 
+## Promotion and deploy flow
+
+Each item is marked **in use** or **in rollout**. Items in rollout are not active yet.
+
+Structure:
+
+- Caller workflow `.github/workflows/promocao.yml`, which calls the `Verificacao_Promocao` reusable workflow hosted in `dsp-core` (pinned by commit SHA). **In rollout**: the file does not exist yet.
+- Image build: lives in `dsp-core`, which checks out this repository and publishes the DSP images. See [`docker-build.yaml`](https://github.com/Rural-Environmental-Registry/dsp-core/blob/develop/.github/workflows/docker-build.yaml). **In use**.
+- Deploy configuration (image mapping and the `PR_Infra` that updates the DEV overlay): lives in the infrastructure repository, not here. **In rollout**.
+
+Process:
+
+- Changes go to `develop`. A promotion PR from `develop` to `release/dev` is opened. **In use** as a manual step.
+- `Verificacao_Promocao` runs on the promotion PR. **In rollout**.
+- Approval by author. A PR opened by the DTP is approved and merged by the automation App once all checks are green. A PR opened by anyone else needs a human approval from another person. **In rollout**.
+- Merge goes through the `app` route (the automation App performs the merge). **In rollout**.
+- No branch protection changes are required by this flow. **In use**.
+
 ## License
 
 [GNU General Public License v3.0](LICENSE)
