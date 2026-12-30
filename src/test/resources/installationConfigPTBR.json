@@ -29,9 +29,6 @@
         "placeholder": "Informe o identificador"
       },
       "theme": null,
-      "level1SectionTitle": null,
-      "level2SectionTitle": null,
-      "filterByTitle": null,
       "detail": {
         "sectionTitle": "Detalhes da consulta",
         "areaOfInterestSectionTitle": "Dados da área de interesse",
@@ -51,10 +48,7 @@
         "key": "theme",
         "label": "Tema",
         "placeholder": "Todos os temas"
-      },
-      "level1SectionTitle": "Selecione o nível 1 para Downloads",
-      "level2SectionTitle": "Opções do nível 1 selecionado",
-      "filterByTitle": "Filtrar por:"
+      }
     }
   },
   "kpis": {

@@ -31,19 +31,23 @@ public interface AreaOfInterestRepository extends JpaRepository<AreaOfInterest, 
 	@Query(value = """
 			SELECT a.id
 			FROM dsp.area_of_interest a
+			CROSS JOIN (
+				SELECT public.ST_Transform(
+					public.ST_SetSRID(public.ST_MakePoint(:longitude, :latitude), 4326),
+					srid
+				) AS geom
+				FROM (
+					SELECT public.ST_SRID(boundary_box) AS srid
+					FROM dsp.area_of_interest
+					WHERE boundary_box IS NOT NULL
+					  AND public.ST_SRID(boundary_box) > 0
+					LIMIT 1
+				) s
+			) point
 			WHERE a.boundary_box IS NOT NULL
-			  AND public.ST_SRID(a.boundary_box) > 0
-			  AND public.ST_Contains(
-			        a.boundary_box,
-			        public.ST_Transform(
-			          public.ST_SetSRID(
-			            public.ST_MakePoint(:longitude, :latitude),
-			            4326
-			          ),
-			          public.ST_SRID(a.boundary_box)
-			        )
-			      )
+			  AND public.ST_Contains(a.boundary_box, point.geom)
 			ORDER BY a.area ASC NULLS LAST, a.id ASC
+			LIMIT 50
 			""", nativeQuery = true)
 	List<String> findIdsContainingPoint(
 			@Param("latitude") Double latitude,
@@ -52,28 +56,28 @@ public interface AreaOfInterestRepository extends JpaRepository<AreaOfInterest, 
 
 	@Query(value = """
 			SELECT
-				COUNT(1) AS count,
-				COALESCE(SUM(a.area), 0) AS totalArea
-			FROM dsp.area_of_interest a
+				COALESCE(SUM(v.aoi_count), 0)::bigint AS count,
+				COALESCE(SUM(v.total_area), 0) AS totalArea
+			FROM dsp.mv_aoi_total_by_level3 v
 			""", nativeQuery = true)
 	AreaOfInterestAggregate aggregateAll();
 
 	@Query(value = """
 			SELECT
-				COUNT(1) AS count,
-				COALESCE(SUM(a.area), 0) AS totalArea
-			FROM dsp.area_of_interest a
-			JOIN dsp.territory_level_3 l3 ON l3.id = a.territory_level_3_id
+				COALESCE(SUM(v.aoi_count), 0)::bigint AS count,
+				COALESCE(SUM(v.total_area), 0) AS totalArea
+			FROM dsp.mv_aoi_total_by_level3 v
+			JOIN dsp.territory_level_3 l3 ON l3.id = v.territory_level_3_id
 			WHERE l3.parent_id IN (:level2Ids)
 			""", nativeQuery = true)
 	AreaOfInterestAggregate aggregateByLevel2Ids(@Param("level2Ids") Collection<String> level2Ids);
 
 	@Query(value = """
 			SELECT
-				COUNT(1) AS count,
-				COALESCE(SUM(a.area), 0) AS totalArea
-			FROM dsp.area_of_interest a
-			WHERE a.territory_level_3_id IN (:level3Ids)
+				COALESCE(SUM(v.aoi_count), 0)::bigint AS count,
+				COALESCE(SUM(v.total_area), 0) AS totalArea
+			FROM dsp.mv_aoi_total_by_level3 v
+			WHERE v.territory_level_3_id IN (:level3Ids)
 			""", nativeQuery = true)
 	AreaOfInterestAggregate aggregateByLevel3Ids(@Param("level3Ids") Collection<String> level3Ids);
 

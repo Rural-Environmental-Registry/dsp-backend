@@ -9,6 +9,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.core.io.Resource;
 import org.springframework.http.ResponseEntity;
 
 import java.util.List;
@@ -56,10 +58,10 @@ class DownloadControllerTest {
 
 	@Test
 	void downloadFile_ShouldDelegateToService() {
-		ResponseEntity<byte[]> response = ResponseEntity.ok(new byte[]{1, 2, 3});
+		ResponseEntity<Resource> response = ResponseEntity.ok(new ByteArrayResource(new byte[]{1, 2, 3}));
 		when(downloadService.downloadFile("DF", null, "theme_alpha", "csv")).thenReturn(response);
 
-		ResponseEntity<byte[]> result = downloadController.downloadFile("DF", null, "theme_alpha", "csv");
+		ResponseEntity<Resource> result = downloadController.downloadFile("DF", null, "theme_alpha", "csv");
 
 		assertEquals(response, result);
 		verify(downloadService).downloadFile("DF", null, "theme_alpha", "csv");

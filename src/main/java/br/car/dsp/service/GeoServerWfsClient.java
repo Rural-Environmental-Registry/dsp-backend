@@ -2,8 +2,14 @@ package br.car.dsp.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.PushbackInputStream;
 import java.net.URI;
 import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.Optional;
 import lombok.extern.slf4j.Slf4j;
@@ -21,16 +27,32 @@ public class GeoServerWfsClient {
 
 	private final ObjectMapper objectMapper;
 	private final RestClient restClient;
+	private final HttpClient httpClient;
 
 	@Autowired
 	public GeoServerWfsClient(ObjectMapper objectMapper) {
-		this.objectMapper = objectMapper;
-		this.restClient = RestClient.create();
+		this(objectMapper, RestClient.create(), HttpClient.newHttpClient());
 	}
 
 	GeoServerWfsClient(ObjectMapper objectMapper, RestClient restClient) {
+		this(objectMapper, restClient, HttpClient.newHttpClient());
+	}
+
+	GeoServerWfsClient(ObjectMapper objectMapper, RestClient restClient, HttpClient httpClient) {
 		this.objectMapper = objectMapper;
 		this.restClient = restClient;
+		this.httpClient = httpClient;
+	}
+
+	/**
+	 * Open WFS body. The caller closes {@link OpenedWfsDownload#body()}.
+	 * Content length is {@code -1} when GeoServer omits it.
+	 */
+	public record OpenedWfsDownload(InputStream body, long contentLength) implements AutoCloseable {
+		@Override
+		public void close() throws IOException {
+			body.close();
+		}
 	}
 
 	public long countFeatures(String wfsBaseUrl, String typeName, String cqlFilter) {
@@ -69,40 +91,84 @@ public class GeoServerWfsClient {
 		}
 	}
 
+	public OpenedWfsDownload openCsv(String wfsBaseUrl, String typeName, String cqlFilter) {
+		return open(wfsBaseUrl, typeName, cqlFilter, "csv");
+	}
+
+	public OpenedWfsDownload openGpkg(String wfsBaseUrl, String typeName, String cqlFilter) {
+		return open(wfsBaseUrl, typeName, cqlFilter, "gpkg");
+	}
+
 	public byte[] downloadCsv(String wfsBaseUrl, String typeName, String cqlFilter) {
-		return download(wfsBaseUrl, typeName, cqlFilter, "csv");
+		return readAll(openCsv(wfsBaseUrl, typeName, cqlFilter), typeName);
 	}
 
 	public byte[] downloadGpkg(String wfsBaseUrl, String typeName, String cqlFilter) {
-		return download(wfsBaseUrl, typeName, cqlFilter, "gpkg");
+		return readAll(openGpkg(wfsBaseUrl, typeName, cqlFilter), typeName);
 	}
 
-	private byte[] download(String wfsBaseUrl, String typeName, String cqlFilter, String outputFormat) {
-		String url = buildGetFeatureUrl(
-				wfsBaseUrl,
-				typeName,
-				outputFormat,
-				cqlFilter,
-				false
-		);
+	private OpenedWfsDownload open(String wfsBaseUrl, String typeName, String cqlFilter, String outputFormat) {
+		String url = buildGetFeatureUrl(wfsBaseUrl, typeName, outputFormat, cqlFilter, false);
+		HttpRequest request = HttpRequest.newBuilder(URI.create(url)).GET().build();
+		HttpResponse<InputStream> response;
 		try {
-			byte[] body = restClient.get()
-					.uri(URI.create(url))
-					.retrieve()
-					.body(byte[].class);
-			if (body == null || body.length == 0) {
+			response = httpClient.send(request, HttpResponse.BodyHandlers.ofInputStream());
+		} catch (InterruptedException ex) {
+			Thread.currentThread().interrupt();
+			throw gatewayFailure(typeName, ex);
+		} catch (Exception ex) {
+			throw gatewayFailure(typeName, ex);
+		}
+		int status = response.statusCode();
+		if (status < 200 || status >= 300) {
+			closeQuietly(response.body());
+			throw gatewayFailure(typeName, new IOException("WFS status " + status));
+		}
+		long contentLength = response.headers().firstValueAsLong("Content-Length").orElse(-1L);
+		PushbackInputStream body = new PushbackInputStream(response.body());
+		try {
+			int first = body.read();
+			if (first < 0) {
+				closeQuietly(body);
 				throw new ResponseStatusException(HttpStatus.NOT_FOUND, "File unavailable for download");
 			}
-			return body;
+			body.unread(first);
 		} catch (ResponseStatusException ex) {
 			throw ex;
-		} catch (Exception ex) {
-			log.error("WFS download failed for {}", typeName, ex);
-			throw new ResponseStatusException(
-					HttpStatus.BAD_GATEWAY,
-					"Failed to query GeoServer for download",
-					ex
-			);
+		} catch (IOException ex) {
+			closeQuietly(body);
+			throw gatewayFailure(typeName, ex);
+		}
+		return new OpenedWfsDownload(body, contentLength);
+	}
+
+	private byte[] readAll(OpenedWfsDownload opened, String typeName) {
+		try (OpenedWfsDownload download = opened) {
+			return download.body().readAllBytes();
+		} catch (ResponseStatusException ex) {
+			throw ex;
+		} catch (IOException ex) {
+			throw gatewayFailure(typeName, ex);
+		}
+	}
+
+	private static ResponseStatusException gatewayFailure(String typeName, Exception ex) {
+		log.error("WFS download failed for {}", typeName, ex);
+		return new ResponseStatusException(
+				HttpStatus.BAD_GATEWAY,
+				"Failed to query GeoServer for download",
+				ex
+		);
+	}
+
+	private static void closeQuietly(InputStream body) {
+		if (body == null) {
+			return;
+		}
+		try {
+			body.close();
+		} catch (IOException ignored) {
+			// The caller already has the failure that matters.
 		}
 	}
 

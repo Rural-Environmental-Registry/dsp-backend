@@ -131,6 +131,34 @@ class InstallationConfigServiceTest {
 	}
 
 	@Test
+	void getInstallationConfig_ShouldIgnoreLegacyDownloadsSectionTitles() throws Exception {
+		Path temp = Files.createTempFile("installation-config-legacy-titles", ".json");
+		Files.writeString(
+				temp,
+				"""
+				{
+				  "hierarchy": [],
+				  "screens": {
+				    "home": null,
+				    "downloads": {
+				      "title": "Download public data",
+				      "hierarchyKeys": ["level1", "level2", "level3"],
+				      "level1SectionTitle": "Select the country you want to access for Downloads",
+				      "level2SectionTitle": "Options for the selected country",
+				      "filterByTitle": "Filter by:"
+				    }
+				  },
+				  "kpis": { "maxCards": 1, "primaryCode": "AREA_OF_INTEREST", "cards": [] }
+				}
+				"""
+		);
+
+		InstallationConfigResponse config = loadConfigFrom(temp);
+
+		assertEquals("Download public data", config.screens().downloads().title());
+	}
+
+	@Test
 	void getInstallationConfig_ShouldAcceptFreeFormAreaUnit() throws Exception {
 		Path temp = Files.createTempFile("installation-config-custom-unit", ".json");
 		Files.writeString(

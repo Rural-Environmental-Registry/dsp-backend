@@ -3,6 +3,7 @@ package br.car.dsp.service;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -207,15 +208,42 @@ class DownloadTerritoryFilterBuilderTest {
 	}
 
 	@Test
-	void buildCqlFilter_WithAoiLinkedStrategy_ShouldFilterByAoiIdsFromLevel3() {
-		when(areaOfInterestRepository.findIdsByTerritoryLevel3Id("5300108"))
-				.thenReturn(List.of("AOI-001", "AOI-002"));
-
+	void buildCqlFilter_WithAoiLinkedStrategy_ShouldFilterLevel3ByTerritoryId() {
 		assertEquals(
-				"area_of_interest_id IN ('AOI-001', 'AOI-002')",
+				"territory_level_3_id = '5300108'",
 				filterBuilder.buildCqlFilter(linkedTheme, "DF", "5300108")
 		);
-		verify(areaOfInterestRepository).findIdsByTerritoryLevel3Id("5300108");
+		verify(areaOfInterestRepository, never()).findIdsByTerritoryLevel3Id("5300108");
+	}
+
+	@Test
+	void wfsTypeName_ShouldUseTheLevel3ViewForAoiLinkedThemes() {
+		assertEquals(
+				"dsp:v_generic_layer_l3",
+				DownloadTerritoryFilterBuilder.wfsTypeName(linkedTheme, "5300108")
+		);
+		assertEquals(
+				"dsp:v_area_consolidada_l3",
+				DownloadTerritoryFilterBuilder.wfsTypeName(
+						new DownloadThemeConfig(
+								"area_consolidada",
+								"Área consolidada",
+								"dsp:area_consolidada",
+								List.of("csv"),
+								true,
+								new DownloadTerritoryFilterConfig("aoi_linked", null, "area_of_interest_id")
+						),
+						"1302603")
+		);
+	}
+
+	@Test
+	void wfsTypeName_ShouldKeepTheThemeLayerOutsideLevel3AoiLinked() {
+		assertEquals("dsp:generic-layer", DownloadTerritoryFilterBuilder.wfsTypeName(linkedTheme, null));
+		assertEquals(
+				"dsp:area-of-interest",
+				DownloadTerritoryFilterBuilder.wfsTypeName(areaTheme, "5300108")
+		);
 	}
 
 	@Test
@@ -238,13 +266,10 @@ class DownloadTerritoryFilterBuilderTest {
 	}
 
 	@Test
-	void buildCqlFilter_WithAoiLinkedStrategy_ShouldEscapeSingleQuotesInAoiIds() {
-		when(areaOfInterestRepository.findIdsByTerritoryLevel3Id("5300108"))
-				.thenReturn(List.of("AOI-'001"));
-
+	void buildCqlFilter_WithAoiLinkedStrategy_ShouldEscapeSingleQuotesInLevel3() {
 		assertEquals(
-				"area_of_interest_id IN ('AOI-''001')",
-				filterBuilder.buildCqlFilter(linkedTheme, "DF", "5300108")
+				"territory_level_3_id = '53''00108'",
+				filterBuilder.buildCqlFilter(linkedTheme, "DF", "53'00108")
 		);
 	}
 
@@ -304,7 +329,7 @@ class DownloadTerritoryFilterBuilderTest {
 
 		ResponseStatusException exception = assertThrows(
 				ResponseStatusException.class,
-				() -> filterBuilder.buildCqlFilter(themeWithoutField, "DF", "5300108")
+				() -> filterBuilder.buildCqlFilter(themeWithoutField, "DF", null)
 		);
 
 		assertEquals(HttpStatus.INTERNAL_SERVER_ERROR, exception.getStatusCode());

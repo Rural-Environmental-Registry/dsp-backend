@@ -13,8 +13,8 @@ public interface KpiMeasureRepository extends JpaRepository<KpiMeasure, Long> {
 	@Query(value = """
 			SELECT
 				k.kpi_name AS kpiName,
-				COALESCE(SUM(k.value), 0) AS total
-			FROM dsp.kpi_measure k
+				COALESCE(SUM(k.total), 0) AS total
+			FROM dsp.mv_kpi_total_by_level3 k
 			GROUP BY k.kpi_name
 			""", nativeQuery = true)
 	List<KpiTotalsProjection> sumByKpiNameAll();
@@ -22,10 +22,9 @@ public interface KpiMeasureRepository extends JpaRepository<KpiMeasure, Long> {
 	@Query(value = """
 			SELECT
 				k.kpi_name AS kpiName,
-				COALESCE(SUM(k.value), 0) AS total
-			FROM dsp.kpi_measure k
-			JOIN dsp.area_of_interest a ON a.id = k.area_of_interest_id
-			JOIN dsp.territory_level_3 l3 ON l3.id = a.territory_level_3_id
+				COALESCE(SUM(k.total), 0) AS total
+			FROM dsp.mv_kpi_total_by_level3 k
+			JOIN dsp.territory_level_3 l3 ON l3.id = k.territory_level_3_id
 			WHERE l3.parent_id IN (:level2Ids)
 			GROUP BY k.kpi_name
 			""", nativeQuery = true)
@@ -34,10 +33,9 @@ public interface KpiMeasureRepository extends JpaRepository<KpiMeasure, Long> {
 	@Query(value = """
 			SELECT
 				k.kpi_name AS kpiName,
-				COALESCE(SUM(k.value), 0) AS total
-			FROM dsp.kpi_measure k
-			JOIN dsp.area_of_interest a ON a.id = k.area_of_interest_id
-			WHERE a.territory_level_3_id IN (:level3Ids)
+				COALESCE(SUM(k.total), 0) AS total
+			FROM dsp.mv_kpi_total_by_level3 k
+			WHERE k.territory_level_3_id IN (:level3Ids)
 			GROUP BY k.kpi_name
 			""", nativeQuery = true)
 	List<KpiTotalsProjection> sumByKpiNameAndLevel3Ids(@Param("level3Ids") Collection<String> level3Ids);

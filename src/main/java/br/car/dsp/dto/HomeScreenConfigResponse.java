@@ -13,9 +13,6 @@ public record HomeScreenConfigResponse(
 		List<String> hierarchyKeys,
 		ScreenFieldConfigResponse identifier,
 		ScreenFieldConfigResponse theme,
-		String level1SectionTitle,
-		String level2SectionTitle,
-		String filterByTitle,
 		HomeDetailSearchConfigResponse detail
 ) {
 

@@ -1,7 +1,7 @@
 {
   "groups": [
     {
-      "name": "Territorial division",
+      "name": "Divisão territorial",
       "key": "dt",
       "toggle": {
         "active": "On",
@@ -13,7 +13,7 @@
           "layers": "dsp:territory-level-1",
           "format": "image/png",
           "transparent": true,
-          "name": "Country",
+          "name": "País",
           "activeDefault": false,
           "active": false,
           "key": "dt_l1",
@@ -31,7 +31,7 @@
           "layers": "dsp:territory-level-2",
           "format": "image/png",
           "transparent": true,
-          "name": "Region",
+          "name": "Estado",
           "activeDefault": true,
           "active": true,
           "key": "dt_l2",
@@ -40,7 +40,7 @@
             "inactive": "Off"
           },
           "style": {
-            "color": "#701A3A",
+            "color": "#DB2777",
             "fillColor": "transparent"
           }
         },
@@ -49,7 +49,7 @@
           "layers": "dsp:territory-level-3",
           "format": "image/png",
           "transparent": true,
-          "name": "State",
+          "name": "Município",
           "activeDefault": false,
           "active": false,
           "key": "dt_l3",
@@ -58,14 +58,14 @@
             "inactive": "Off"
           },
           "style": {
-            "color": "#DB2777",
+            "color": "#701A3A",
             "fillColor": "transparent"
           }
         }
       ]
     },
     {
-      "name": "Declared areas of interest",
+      "name": "Imóveis",
       "key": "ird",
       "toggle": {
         "active": "On",
@@ -77,7 +77,7 @@
           "layers": "dsp:area-of-interest",
           "format": "image/png",
           "transparent": true,
-          "name": "Demo properties",
+          "name": "Imóveis",
           "activeDefault": true,
           "active": true,
           "key": "ird_aoi",
@@ -86,8 +86,78 @@
             "inactive": "Off"
           },
           "style": {
-            "color": "#cccc00",
-            "fillColor": "#ffff00"
+            "color": "#F59E0B",
+            "fillColor": "#FEF3C7"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Informações ambientais",
+      "key": "environmental_layers",
+      "toggle": {
+        "active": "On",
+        "inactive": "Off"
+      },
+      "layers": [
+        {
+          "baseUrl": "http://localhost:8026/geoserver-exhibition/dsp/wms",
+          "layers": "dsp:area_consolidada",
+          "format": "image/png",
+          "transparent": true,
+          "name": "Área consolidada",
+          "activeDefault": false,
+          "active": false,
+          "key": "environmental_layers_area_consolidada",
+          "nativeName": "area_consolidada",
+          "srs": "EPSG:4674",
+          "toggle": {
+            "active": "On",
+            "inactive": "Off"
+          },
+          "style": {
+            "color": "#CA8A04",
+            "fillColor": "#FEF08A"
+          }
+        },
+        {
+          "baseUrl": "http://localhost:8026/geoserver-exhibition/dsp/wms",
+          "layers": "dsp:vegetacao_nativa",
+          "format": "image/png",
+          "transparent": true,
+          "name": "Vegetação nativa",
+          "activeDefault": false,
+          "active": false,
+          "key": "environmental_layers_vegetacao_nativa",
+          "nativeName": "vegetacao_nativa",
+          "srs": "EPSG:4674",
+          "toggle": {
+            "active": "On",
+            "inactive": "Off"
+          },
+          "style": {
+            "color": "#15803D",
+            "fillColor": "#BBF7D0"
+          }
+        },
+        {
+          "baseUrl": "http://localhost:8026/geoserver-exhibition/dsp/wms",
+          "layers": "dsp:rio",
+          "format": "image/png",
+          "transparent": true,
+          "name": "Rio",
+          "activeDefault": false,
+          "active": false,
+          "key": "environmental_layers_rio",
+          "nativeName": "rio",
+          "srs": "EPSG:4674",
+          "toggle": {
+            "active": "On",
+            "inactive": "Off"
+          },
+          "style": {
+            "color": "#2563EB",
+            "fillColor": "#BFDBFE"
           }
         }
       ]

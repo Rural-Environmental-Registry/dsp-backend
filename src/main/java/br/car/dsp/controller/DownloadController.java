@@ -7,6 +7,7 @@ import br.car.dsp.dto.DownloadThemeResponse;
 import br.car.dsp.service.DownloadService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import org.springframework.core.io.Resource;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -36,7 +37,7 @@ public class DownloadController implements DownloadApi {
 
 	@Override
 	@Operation(summary = "Downloads a CSV file for theme/format via GeoServer WFS")
-	public ResponseEntity<byte[]> downloadFile(String level2, String level3, String theme, String format) {
+	public ResponseEntity<Resource> downloadFile(String level2, String level3, String theme, String format) {
 		return downloadService.downloadFile(level2, level3, theme, format);
 	}
 
